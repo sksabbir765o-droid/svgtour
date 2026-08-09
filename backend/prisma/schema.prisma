@@ -1,0 +1,344 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  USER
+  ADMIN
+  MODERATOR
+}
+
+enum TournamentType {
+  SOLO
+  DUO
+  SQUAD
+}
+
+enum GameMode {
+  CLASSIC
+  RANKED
+  CUSTOM
+  OTHER
+}
+
+enum TournamentStatus {
+  DRAFT
+  PUBLISHED
+  REGISTRATION_OPEN
+  REGISTRATION_CLOSED
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+enum MatchStatus {
+  SCHEDULED
+  READY
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum AddPointRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  MOBILE_BANKING
+  MANUAL_TRANSFER
+  OTHER
+}
+
+model User {
+  id                 String   @id @default(uuid())
+  email              String   @unique
+  passwordHash       String
+  name               String?
+  profilePhotoUrl    String?
+  freefireUid        String?  @db.VarChar(50)
+  bio                String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  roles              UserRole[]
+  wallet             Wallet?
+  pointTransactions  PointTransaction[]
+  addPointRequests   AddPointRequest[]
+  diamondOrders      DiamondOrder[]
+  productOrders      ProductOrder[]
+  supportTickets     SupportTicket[]
+  notifications      Notification[]
+  adminActivityLogs  AdminActivityLog[] @relation("admin_logs_user")
+  refreshTokens      RefreshToken[]
+}
+
+model Role {
+  id    Int      @id @default(autoincrement())
+  name  RoleName @unique
+  users UserRole[]
+}
+
+model UserRole {
+  id     Int    @id @default(autoincrement())
+  user   User   @relation(fields: [userId], references: [id])
+  userId String
+  role   Role   @relation(fields: [roleId], references: [id])
+  roleId Int
+  assignedAt DateTime @default(now())
+
+  @@unique([userId, roleId])
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  tokenHash  String
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  revoked    Boolean  @default(false)
+}
+
+model Wallet {
+  id        String  @id @default(uuid())
+  user      User    @relation(fields: [userId], references: [id])
+  userId    String  @unique
+  balance   BigInt  @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  transactions PointTransaction[]
+}
+
+model PointTransaction {
+  id             String   @id @default(uuid())
+  wallet         Wallet   @relation(fields: [walletId], references: [id])
+  walletId       String
+  type           String
+  amount         BigInt
+  balanceAfter   BigInt
+  referenceId    String   @unique
+  note           String?
+  createdById    String?
+  createdBy      User?    @relation(fields: [createdById], references: [id])
+  createdAt      DateTime @default(now())
+  immutable      Boolean  @default(true)
+  @@index([walletId])
+}
+
+model AddPointRequest {
+  id             String   @id @default(uuid())
+  user           User     @relation(fields: [userId], references: [id])
+  userId         String
+  amountPaid     Decimal  @db.Decimal(12,2)
+  pointsRequested BigInt
+  method         PaymentMethod
+  referenceCode  String
+  status         AddPointRequestStatus @default(PENDING)
+  adminId        String?
+  admin          User?    @relation(fields: [adminId], references: [id])
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  processedAt    DateTime?
+  @@index([status])
+}
+
+model DiamondPackage {
+  id           String  @id @default(uuid())
+  name         String
+  diamonds     Int
+  pointsPrice  BigInt
+  discountPct  Int?    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  diamondOrders DiamondOrder[]
+}
+
+model DiamondOrder {
+  id           String   @id @default(uuid())
+  user         User     @relation(fields: [userId], references: [id])
+  userId       String
+  package      DiamondPackage @relation(fields: [packageId], references: [id])
+  packageId    String
+  freefireUid  String
+  pointsPaid   BigInt
+  status       OrderStatus  @default(PENDING)
+  adminId      String?
+  admin        User?    @relation(fields: [adminId], references: [id])
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  processedAt  DateTime?
+  @@index([userId])
+  @@index([status])
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  description String?
+  imageUrl    String?
+  pointsPrice BigInt
+  stock       Int      @default(0)
+  discountPct Int?     @default(0)
+  category    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  orders      ProductOrder[]
+}
+
+model ProductOrder {
+  id           String   @id @default(uuid())
+  user         User     @relation(fields: [userId], references: [id])
+  userId       String
+  product      Product  @relation(fields: [productId], references: [id])
+  productId    String
+  quantity     Int      @default(1)
+  pointsTotal  BigInt
+  shippingInfo Json?
+  status       OrderStatus @default(PENDING)
+  adminId      String?
+  admin        User?    @relation(fields: [adminId], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  processedAt  DateTime?
+  @@index([userId])
+  @@index([status])
+}
+
+model Tournament {
+  id                String   @id @default(uuid())
+  title             String
+  slug              String   @unique
+  description       String?
+  tournamentType    TournamentType
+  gameMode          GameMode
+  map               String?
+  capacity          Int
+  entryFeePoints    BigInt   @default(0)
+  totalPrizePoints  BigInt
+  perWinnerPoints   BigInt?
+  status            TournamentStatus @default(DRAFT)
+  startDate         DateTime
+  createdById       String?
+  createdBy         User?    @relation(fields: [createdById], references: [id])
+  roomId            String?
+  roomPassword      String?
+  showRoomWhen      MatchStatus?
+  registrations     TournamentRegistration[]
+  matches           Match[]
+  leaderboard       Result[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  publishedAt       DateTime?
+  @@index([status])
+  @@index([startDate])
+}
+
+model TournamentRegistration {
+  id           String   @id @default(uuid())
+  tournament   Tournament @relation(fields: [tournamentId], references: [id])
+  tournamentId String
+  user         User      @relation(fields: [userId], references: [id])
+  userId       String
+  teamName     String?
+  players      Json?
+  registeredAt DateTime  @default(now())
+  uniqueKey    String    @unique
+  @@index([tournamentId])
+  @@index([userId])
+}
+
+model Match {
+  id            String   @id @default(uuid())
+  tournament    Tournament @relation(fields: [tournamentId], references: [id])
+  tournamentId  String
+  matchNumber   Int
+  map           String?
+  scheduledAt   DateTime
+  status        MatchStatus @default(SCHEDULED)
+  roomId        String?
+  roomPassword  String?
+  capacity      Int?
+  currentPlayers Int     @default(0)
+  result        Result?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@index([tournamentId])
+  @@index([status])
+}
+
+model Result {
+  id           String   @id @default(uuid())
+  match        Match    @relation(fields: [matchId], references: [id])
+  matchId      String   @unique
+  tournament   Tournament @relation(fields: [tournamentId], references: [id])
+  tournamentId String
+  positions    Json
+  published    Boolean  @default(false)
+  publishedAt  DateTime?
+  createdAt    DateTime @default(now())
+  createdById  String?
+  createdBy    User?    @relation(fields: [createdById], references: [id])
+}
+
+model Notification {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  title      String
+  body       String
+  meta       Json?
+  read       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+model SupportTicket {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  subject    String
+  message    String
+  status     String   @default("OPEN")
+  adminId    String?
+  admin      User?    @relation(fields: [adminId], references: [id])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  replies    Json?
+}
+
+model AdminActivityLog {
+  id         String   @id @default(uuid())
+  admin      User     @relation(fields: [adminId], references: [id])
+  adminId    String
+  action     String
+  ipAddress  String?
+  meta       Json?
+  createdAt  DateTime @default(now())
+}
+
+model Banner {
+  id        String   @id @default(uuid())
+  title     String
+  imageUrl  String
+  link      String?
+  priority  Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
